@@ -1,20 +1,15 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
   try {
     const { segmentTitle, segmentText, reason } = await req.json();
 
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!process.env.GEMINI_API_KEY) {
       return NextResponse.json(
-        { error: "Missing ANTHROPIC_API_KEY on the server." },
+        { error: "Missing GEMINI_API_KEY on the server." },
         { status: 500 }
       );
     }
-
-    const anthropic = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    });
 
     const prompt = `You are generating a short, targeted remedial quiz for a learner on an AI-upskilling platform (TAI Labs style).
 
@@ -40,14 +35,28 @@ Respond with ONLY valid JSON in this exact shape, no markdown fences, no extra t
   ]
 }`;
 
-    const message = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 1000,
-      messages: [{ role: "user", content: prompt }],
-    });
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+        }),
+      }
+    );
 
-    const textBlock = message.content.find((b) => b.type === "text");
-    const raw = textBlock && "text" in textBlock ? textBlock.text : "";
+    const data = await res.json();
+
+    if (!res.ok) {
+      console.error("Gemini error:", data);
+      return NextResponse.json(
+        { error: "Failed to generate quiz.", detail: JSON.stringify(data) },
+        { status: 500 }
+      );
+    }
+
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const cleaned = raw.replace(/```json|```/g, "").trim();
     const parsed = JSON.parse(cleaned);
 
